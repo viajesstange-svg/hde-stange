@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light only">
   <meta name="description" content="Registro de horas de espera de los conductores de Transportes Stange.">
   <title>Horas de espera</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -23,7 +24,7 @@
 
 /* ---------- tokens ---------- */
 :root {
-  color-scheme: light;
+  color-scheme: only light;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -271,13 +272,14 @@ dialog::backdrop { background: var(--color-scrim); }
         <div class="grid2">
           <div class="field">
             <label for="llegada">Hora de llegada</label>
-            <input class="input input--mono" id="llegada" name="llegada" type="time" required>
+            <input class="input input--mono" id="llegada" name="llegada" type="text" inputmode="numeric" maxlength="5" placeholder="12:30" autocomplete="off" aria-describedby="horaHelp" required>
           </div>
           <div class="field">
             <label for="descarga">Inicio de descarga</label>
-            <input class="input input--mono" id="descarga" name="descarga" type="time" required>
+            <input class="input input--mono" id="descarga" name="descarga" type="text" inputmode="numeric" maxlength="5" placeholder="16:30" autocomplete="off" aria-describedby="horaHelp" required>
           </div>
         </div>
+        <span class="help" id="horaHelp">Escribe la hora con números, formato 24 horas. Ej: 1230 queda 12:30; 0745 queda 07:45.</span>
         <div class="field">
           <label for="doc">Documento de transporte (DT)</label>
           <input class="input input--mono" id="doc" name="doc" inputmode="numeric" autocomplete="off" placeholder="2012046537" maxlength="10" pattern="[0-9]{10}" aria-describedby="docHelp" required>
@@ -418,8 +420,33 @@ dialog::backdrop { background: var(--color-scrim); }
     limpiarFormulario(); ver('vForm'); pintarLista(); refrescar();
   }
 
+  // Hora escrita con números: "1230", "12:30", "930" o "9" -> "12:30", "09:30", "09:00". Devuelve '' si no es válida.
+  function horaValida(v) {
+    var d = String(v || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.length <= 2) d = d + '00';
+    if (d.length === 3) d = '0' + d;
+    if (d.length !== 4) return '';
+    var h = +d.slice(0, 2), m = +d.slice(2);
+    if (h > 23 || m > 59) return '';
+    return d.slice(0, 2) + ':' + d.slice(2);
+  }
+  ['llegada', 'descarga'].forEach(function (id) {
+    $(id).addEventListener('input', function () {
+      var d = this.value.replace(/\D/g, '').slice(0, 4);
+      var nuevo = d.length === 4 ? d.slice(0, 2) + ':' + d.slice(2) : d;
+      if (nuevo !== this.value) this.value = nuevo;
+    });
+    $(id).addEventListener('blur', function () {
+      var h = horaValida(this.value);
+      if (h) { this.value = h; this.removeAttribute('aria-invalid'); }
+      else if (this.value) this.setAttribute('aria-invalid', 'true');
+      if (!st.ultimo) pintarTicket();
+    });
+  });
+
   function leerFormulario() {
-    var f = $('fecha').value, ll = $('llegada').value, de = $('descarga').value;
+    var f = $('fecha').value, ll = horaValida($('llegada').value), de = horaValida($('descarga').value);
     var r = { equipo: $('equipo').value.trim(), localidad: $('localidad').value.trim(), doc: $('doc').value.trim(),
               deposito: $('deposito').value, obs: $('obs').value.trim(), inicio: '', termino: '', diaSiguiente: false };
     if (f && ll) r.inicio = f + 'T' + ll;
@@ -469,6 +496,12 @@ dialog::backdrop { background: var(--color-scrim); }
     var falta = CAMPOS.filter(function (c) { return !$(c[0]).value.trim(); });
     CAMPOS.forEach(function (c) { if (falta.indexOf(c) >= 0) $(c[0]).setAttribute('aria-invalid', 'true'); else $(c[0]).removeAttribute('aria-invalid'); });
     if (falta.length) { aviso('Falta completar: ' + falta.map(function (c) { return c[1]; }).join(', ') + '.'); $(falta[0][0]).focus(); return; }
+    var malas = [['llegada', 'Hora de llegada'], ['descarga', 'Inicio de descarga']].filter(function (c) { return !horaValida($(c[0]).value); });
+    if (malas.length) {
+      malas.forEach(function (c) { $(c[0]).setAttribute('aria-invalid', 'true'); });
+      aviso(malas[0][1] + ' no es una hora válida. Escríbela con números, por ejemplo 1230 para las 12:30.'); $(malas[0][0]).focus(); return;
+    }
+    ['llegada', 'descarga'].forEach(function (id) { $(id).value = horaValida($(id).value); $(id).removeAttribute('aria-invalid'); });
     var r = leerFormulario();
     if (!/^\d{10}$/.test(r.doc)) {
       $('doc').setAttribute('aria-invalid', 'true'); aviso('El documento de transporte debe tener exactamente 10 dígitos.'); $('doc').focus(); return;
